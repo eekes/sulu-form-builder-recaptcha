@@ -36,9 +36,11 @@ final class RecaptchaSpamCheckTest extends TestCase
 
     public function testAPersonScoredAboveTheThresholdPasses(): void
     {
-        $result = $this->check(['success' => true, 'score' => 0.9, 'action' => 'submit'])->check($this->request('token-1'));
+        $result = $this->check(['success' => true, 'score' => 0.9, 'action' => 'submit', 'hostname' => 'www.example.com'])->check($this->request('token-1'));
 
         self::assertTrue($result->isPassed());
+        self::assertSame(0.9, $result->score, 'Kept with the submission, so an editor sees how close it came.');
+        self::assertSame('reCAPTCHA scored it 0.9, the threshold is 0.5 (www.example.com).', $result->message);
         self::assertSame(RecaptchaVerifier::ENDPOINT, $this->calls[0]['url']);
         parse_str($this->calls[0]['body'], $body);
         self::assertSame(['secret' => 's3cret', 'response' => 'token-1', 'remoteip' => '203.0.113.7'], $body);
@@ -85,7 +87,9 @@ final class RecaptchaSpamCheckTest extends TestCase
 
     public function testWhenGoogleCannotBeReachedTheSubmissionGoesThroughOrIsSentAgain(): void
     {
-        self::assertTrue($this->check(new TransportException('timeout'))->check($this->request('token'))->isPassed(), 'By default a submission is not lost because Google is down.');
+        $open = $this->check(new TransportException('timeout'))->check($this->request('token'));
+        self::assertTrue($open->isPassed(), 'By default a submission is not lost because Google is down.');
+        self::assertStringStartsWith('reCAPTCHA could not be reached, so the submission was let through: ', $open->message, 'The editor sees it was not checked.');
 
         $strict = $this->check(new TransportException('timeout'), failOpen: false)->check($this->request('token'));
         self::assertTrue($strict->isRetry());
@@ -99,7 +103,9 @@ final class RecaptchaSpamCheckTest extends TestCase
         $check->buildStep($builder, $this->definition(), $this->definition()->steps[0]);
 
         self::assertFalse($builder->has(RecaptchaSpamCheck::FIELD));
-        self::assertTrue($check->check($this->request(''))->isPassed());
+        $result = $check->check($this->request(''));
+        self::assertTrue($result->isPassed());
+        self::assertSame('reCAPTCHA is switched off or has no site key, so the submission was not checked.', $result->message);
     }
 
     public function testWithoutASiteKeyItIsOff(): void

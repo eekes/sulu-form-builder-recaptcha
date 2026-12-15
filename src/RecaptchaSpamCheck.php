@@ -58,7 +58,7 @@ final readonly class RecaptchaSpamCheck implements SpamCheckInterface
     public function check(SpamCheckRequest $request): SpamCheckResult
     {
         if (!$this->isActive()) {
-            return SpamCheckResult::passed();
+            return SpamCheckResult::passed('reCAPTCHA is switched off or has no site key, so the submission was not checked.');
         }
 
         $token = trim($request->value(self::FIELD));
@@ -73,7 +73,7 @@ final readonly class RecaptchaSpamCheck implements SpamCheckInterface
             $this->logger?->warning('reCAPTCHA was unavailable for the form "{form}": {message}', ['form' => $request->form->key, 'message' => $exception->getMessage()]);
 
             return $this->failOpen
-                ? SpamCheckResult::passed()
+                ? SpamCheckResult::passed('reCAPTCHA could not be reached, so the submission was let through: '.$exception->getMessage())
                 : SpamCheckResult::retry($this->translator->trans('eekes_form_builder_recaptcha.unavailable', [], 'eekes_form_builder_recaptcha', $request->form->locale));
         }
 
@@ -93,7 +93,20 @@ final readonly class RecaptchaSpamCheck implements SpamCheckInterface
             return SpamCheckResult::spam(\sprintf('reCAPTCHA scored it %.1f, below the threshold of %.1f.', $verification->score, $this->scoreThreshold), $verification->score);
         }
 
-        return SpamCheckResult::passed();
+        return SpamCheckResult::passed(self::passedNote($verification, $this->scoreThreshold), $verification->score);
+    }
+
+    /**
+     * What an editor sees with a submission that passed: how close it came, and on which site the
+     * token was made.
+     */
+    private static function passedNote(RecaptchaVerification $verification, float $threshold): string
+    {
+        $note = $verification->score !== null
+            ? \sprintf('reCAPTCHA scored it %.1f, the threshold is %.1f', $verification->score, $threshold)
+            : 'reCAPTCHA accepted the token';
+
+        return $note.($verification->hostname !== null ? ' ('.$verification->hostname.').' : '.');
     }
 
     /**
